@@ -400,10 +400,10 @@ func TestTUIListGrouping(t *testing.T) {
 		{nil, "▾ high 2\nTODO work b\nTODO home c\n\n▾ low 1\nTODO default a"},
 		{[]string{"g"}, "▾ default 1 persistent\nTODO low a\n\n▾ home 1\nTODO high c\n\n▾ work 1\nTODO high b"},
 		{[]string{"jj", "tab"}, "▾ default 1 persistent\nTODO low a\n\n▸ home 1\n\n▾ work 1\nTODO high b"},
-		{[]string{"gg"}, "▾ default 1 persistent\nTODO low a\n\n▸ home 1\n\n▾ work 1\nTODO high b"}, // folds survive regrouping
+		{[]string{"ggg"}, "▾ default 1 persistent\nTODO low a\n\n▸ home 1\n\n▾ work 1\nTODO high b"}, // folds survive a round of groupings
 		{[]string{"n", "ideas", "enter", "enter"}, "▾ default 1 persistent\nTODO low a\n\n▾ home 1\nTODO high c\n\n▾ ideas 0 persistent\n\n▾ work 1\nTODO high b"},
 		{[]string{"jj", "a", "d", "ctrl+s"}, "▾ default 2 persistent\nTODO low a\nTODO low d\n\n▾ home 1\nTODO high c\n\n▾ ideas 0 persistent\n\n▾ work 1\nTODO high b"}, // default even with ideas selected
-		{[]string{"g"}, "▾ high 2\nTODO work b\nTODO home c\n\n▾ low 2\nTODO default a\nTODO default d"},
+		{[]string{"G"}, "▾ high 2\nTODO work b\nTODO home c\n\n▾ low 2\nTODO default a\nTODO default d"},
 		{[]string{"k", "a", "e", "ctrl+s"}, "▾ high 2\nTODO work b\nTODO home c\n\n▾ low 3\nTODO default a\nTODO default d\nTODO default e"}, // low even with a high todo selected
 	} {
 		press(m, step.keys...)
@@ -427,6 +427,47 @@ func TestTUIListGrouping(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTUIGroupByStatus(t *testing.T) {
+	m, s := newTestModel(t)
+	a, _ := s.Add(Todo{Title: "a", Category: "default", Priority: 3})
+	s.Add(Todo{Title: "b", Category: "work", Priority: 1})
+	c, _ := s.Add(Todo{Title: "c", Category: "home", Priority: 2})
+	s.SetState(a, StateBlocked)
+	s.SetState(c, StateBlocked)
+	m.reload(0)
+
+	// g cycles priority → category → status → priority; G goes the other way.
+	for _, step := range []struct{ keys, by string }{{"g", "category"}, {"g", "status"}, {"g", "priority"}, {"G", "status"}, {"G", "category"}, {"G", "priority"}} {
+		press(m, step.keys)
+		if want := "Todos · by " + step.by; !strings.Contains(ansi.Strip(m.render()), want) {
+			t.Errorf("after %s: want %q in\n%s", step.keys, want, ansi.Strip(m.render()))
+		}
+	}
+	shiftG := tea.KeyPressMsg{Code: 'g', Mod: tea.ModShift} // without the text "G", as some keyboard protocols report it
+	if m.Update(shiftG); m.groupBy != byStatus {
+		t.Errorf("shift+g from priority: grouping %d, want status", m.groupBy)
+	}
+
+	// Status headings come in state order, only with open todos; the todos keep
+	// priority order and show their priority and category instead of the state.
+	for _, step := range []struct {
+		keys []string
+		want string
+	}{
+		{nil, "▾ TODO 1\nhigh work b\n\n▾ BLOCKED 2\nmedium home c\nlow default a"},
+		{[]string{"tab", "a", "d", "ctrl+s"}, "▾ TODO 2\nhigh work b\nlow default d\n\n▾ BLOCKED 2\nmedium home c\nlow default a"}, // a new todo unfolds TODO
+		{[]string{"k", " w"}, "▾ TODO 1\nlow default d\n\n▾ WAIT 1\nhigh work b\n\n▾ BLOCKED 2\nmedium home c\nlow default a"},
+	} {
+		press(m, step.keys...)
+		if got := listText(m); got != step.want {
+			t.Errorf("after %q:\n%s\nwant:\n%s", step.keys, got, step.want)
+		}
+	}
+	if todo, ok := m.selected(); !ok || todo.Title != "b" {
+		t.Errorf("selection did not follow b into WAIT: %+v", todo)
 	}
 }
 
@@ -576,16 +617,16 @@ func TestTUIRecentlyDone(t *testing.T) {
 		t.Errorf("reopened todo not back in the open list: %+v", m.todos)
 	}
 
-	press(m, "r", "g")
-	if m.byCategory {
-		t.Error("g in the Done view changed the grouping out of sight")
+	press(m, "r", "g", "G", "G")
+	if m.groupBy != byPriority {
+		t.Error("g or G in the Done view changed the grouping out of sight")
 	}
 	press(m, "a", "b", "ctrl+s")
 	if m.recent || len(m.todos) != 2 {
 		t.Errorf("a todo added from the Done view is not shown: recent = %v, todos = %+v", m.recent, m.todos)
 	}
 	press(m, "n", "ideas", "enter")
-	if !m.byCategory || !strings.Contains(listText(m), "ideas 0") {
+	if m.groupBy != byCategory || !strings.Contains(listText(m), "ideas 0") {
 		t.Errorf("new category not shown:\n%s", listText(m))
 	}
 }

@@ -32,7 +32,7 @@ Run `todo` to open the interactive interface: lazygit/lazydocker-style panes wit
 ? help • tab details/fold • a add • e edit • space state • d delete…
 ```
 
-- Todos are grouped under headings (`▾`, `▸` when folded, with the number of todos) by priority (high first) or by category (`g`). Each todo shows its state in color (`TODO` green, `WAIT` yellow, `BLOCKED` red), then its category (grouped by priority) or its priority (grouped by category), then its title. Done todos move to the Done view. An empty list shows `No current issues open`.
+- Todos are grouped under headings (`▾`, `▸` when folded, with the number of todos) by priority (high first), by category or by status (`TODO`, `WAIT`, `BLOCKED`); `g` cycles through them in that order and `G` goes back. Each todo shows its state in color (`TODO` green, `WAIT` yellow, `BLOCKED` red), its priority and its category, leaving out the one its heading already shows, then its title. Within a heading, todos are in priority order. Done todos move to the Done view. An empty list shows `No current issues open`.
 - `tab` or `enter` on a todo opens or closes the **Details** pane below the list, which follows the selection and shows all of the todo's fields (title, category, priority, state and, for done todos, when they were closed) and its description. `tab` or `enter` on a heading folds or unfolds its todos.
 - Grouped by category, every category has a heading, also when it has no open todos; persistent ones are marked `persistent`. Select a category heading to toggle its persistence or delete it.
 - **Done · last 7 days** (`r`) replaces the list with recently completed todos, newest first, with their priority, category and completion time; `u` reopens one, or `space` reopens it with the state you pick. Adding a todo here (`a`) goes back to the open todos to show it. Reopening recreates its category (non-persistent) if it was cleaned up. Todos completed before completion times were recorded are not listed.
@@ -50,7 +50,7 @@ Run `todo` to open the interactive interface: lazygit/lazydocker-style panes wit
 | `u` | reopen the selected done todo as TODO, so it is active again |
 | `r` | switch the list to todos done in the last 7 days (newest first) and back |
 | `d` | delete the selected todo, or the selected category heading (asks first) |
-| `g` | group todos by priority or by category (not in the Done view) |
+| `g`, `G` | group todos by the next/previous of priority → category → status (not in the Done view) |
 | `n` | new category (persistent); shows the list grouped by category, where empty categories appear |
 | `p` | toggle whether the selected category heading is persistent (grouped by category) |
 | `?` | help |
