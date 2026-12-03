@@ -63,7 +63,8 @@ const helpList = `List
   u          reopen a done todo
   d          delete todo, or category heading
              (needs no open todos)
-  g          group by priority/category
+  g, G       next/previous grouping: priority,
+             category, status
   r          recently done (last 7 days)
   n          new category (persistent; shown
              grouped by category)
@@ -98,6 +99,21 @@ Form normal mode (vim)
   V          visual line mode: select lines with
              j/k gg G, then d/x delete, c change`
 
+// grouping is what the list's headings group todos by; g and G cycle through them.
+type grouping int
+
+const (
+	byPriority grouping = iota
+	byCategory
+	byStatus
+	groupings // how many there are
+)
+
+var (
+	groupingNames = [groupings]string{"priority", "category", "status"}
+	openStates    = []string{StateTodo, StateWait, StateBlocked} // the status headings, in this order
+)
+
 // row is a line of the list: a group heading (t is nil) or a todo in group.
 type row struct {
 	group string
@@ -108,7 +124,7 @@ type model struct {
 	s             *Store
 	width, height int
 	mode          mode
-	byCategory    bool
+	groupBy       grouping
 	recent        bool // list todos done in the last 7 days
 	cats          []Category
 	todos         []Todo
@@ -157,8 +173,11 @@ func (m *model) Init() tea.Cmd { return nil }
 
 // group is the heading t is listed under.
 func (m *model) group(t Todo) string {
-	if m.byCategory {
+	switch m.groupBy {
+	case byCategory:
 		return t.Category
+	case byStatus:
+		return t.State
 	}
 	return priorities[t.Priority]
 }
@@ -195,7 +214,7 @@ func (m *model) reload(sel int64) {
 	if m.recent {
 		todos, err = m.s.Completed(time.Now().Add(-7 * 24 * time.Hour))
 	} else {
-		todos, err = m.s.List() // by priority, so groups stay in priority order
+		todos, err = m.s.List() // by priority, the order within each group
 	}
 	if err != nil {
 		m.err = err
@@ -211,13 +230,18 @@ func (m *model) reload(sel int64) {
 		}
 	} else {
 		var groups []string
-		if m.byCategory {
+		switch m.groupBy {
+		case byCategory: // every category, also without open todos
 			for _, c := range cats {
 				groups = append(groups, c.Name)
 			}
-		} else {
-			for _, t := range todos {
-				if g := m.group(t); !slices.Contains(groups, g) {
+		case byPriority, byStatus: // only those with open todos
+			all := priorities[1:]
+			if m.groupBy == byStatus {
+				all = openStates
+			}
+			for _, g := range all {
+				if slices.ContainsFunc(todos, func(t Todo) bool { return m.group(t) == g }) {
 					groups = append(groups, g)
 				}
 			}
@@ -319,7 +343,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) updateBrowsing(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	t, hasTodo := m.selected()
 	head, onHead := m.heading()
-	catHead := onHead && m.byCategory
+	catHead := onHead && m.groupBy == byCategory
 	switch msg.String() {
 	case "q":
 		return m, tea.Quit
@@ -329,10 +353,14 @@ func (m *model) updateBrowsing(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.cur = min(m.cur+1, max(0, len(m.rows)-1))
 	case "k", "up":
 		m.cur = max(m.cur-1, 0)
-	case "g":
+	case "g", "G", "shift+g":
 		if !m.recent { // the Done view has no groups
-			// Folds stay, by heading name, so gg out of vim habit changes nothing.
-			m.byCategory = !m.byCategory
+			// Folds stay, by heading name, so coming back to a grouping keeps them.
+			step := grouping(1)
+			if msg.String() != "g" {
+				step = groupings - 1 // one back
+			}
+			m.groupBy = (m.groupBy + step) % groupings
 			m.reload(t.ID)
 		}
 	case "r":
@@ -528,6 +556,9 @@ func (m *model) save() {
 		m.err = err
 		return
 	}
+	if saved, err := m.s.Get(t.ID); err == nil {
+		t = saved // with its state, the heading when grouped by status
+	}
 	m.mode = browsing
 	m.recent = m.recent && !m.adding() // a new todo is open, so show the open todos
 	delete(m.folded, m.group(t))       // show the todo just added or moved
@@ -557,7 +588,7 @@ func (m *model) updateNaming(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// Only the category view lists empty categories.
-		m.mode, m.recent, m.byCategory = browsing, false, true
+		m.mode, m.recent, m.groupBy = browsing, false, byCategory
 		m.do(m.s.NewCategory(m.category(name), true))
 	default:
 		return m.updateInput(msg)
@@ -595,12 +626,9 @@ func (m *model) render() string {
 	popFocused := m.mode == editing || m.mode == helping
 	var out []string
 	if listH > 0 {
-		title, count := "Todos · by priority", fmt.Sprintf("%d open", len(m.todos))
-		switch {
-		case m.recent:
+		title, count := "Todos · by "+groupingNames[m.groupBy], fmt.Sprintf("%d open", len(m.todos))
+		if m.recent {
 			title, count = "Done · last 7 days", fmt.Sprintf("%d done", len(m.todos))
-		case m.byCategory:
-			title = "Todos · by category"
 		}
 		lines, cur := m.listLines()
 		// Scroll only as far as needed to keep the selected line in view.
@@ -652,25 +680,29 @@ func (m *model) headingLine(g string) string {
 		arrow = "▸"
 	}
 	s := " " + level1.Render(arrow+" "+g) + hintStyle.Render(fmt.Sprintf("  %d", n))
-	if i := slices.IndexFunc(m.cats, func(c Category) bool { return c.Name == g }); m.byCategory && i >= 0 && m.cats[i].Persistent {
+	if i := slices.IndexFunc(m.cats, func(c Category) bool { return c.Name == g }); m.groupBy == byCategory && i >= 0 && m.cats[i].Persistent {
 		return withTag(s, "persistent", m.width-3)
 	}
 	return s
 }
 
-// todoLine renders t in columns: state, then its category when grouped by
-// priority or its priority otherwise, then its title.
-// The Done view adds its category and completion time on the right.
+// todoLine renders t in columns: state, priority and category, leaving out
+// the one its heading shows, then its title.
+// The Done view shows state and priority, and adds its category and
+// completion time on the right.
 func (m *model) todoLine(t Todo) string {
 	s := "    "
 	if m.recent {
 		s = " "
 	}
-	s += stateStyles[t.State].Render(t.State) + strings.Repeat(" ", len(StateBlocked)+2-len(t.State))
-	if m.byCategory || m.recent {
+	if m.recent || m.groupBy != byStatus {
+		s += stateStyles[t.State].Render(t.State) + strings.Repeat(" ", len(StateBlocked)+2-len(t.State))
+	}
+	if m.recent || m.groupBy != byPriority {
 		p := priorities[t.Priority]
 		s += prioStyles[t.Priority].Render(p) + strings.Repeat(" ", len("medium")+2-len(p))
-	} else { // grouped by priority: a category column
+	}
+	if !m.recent && m.groupBy != byCategory {
 		s += hintStyle.Render(t.Category) + strings.Repeat(" ", m.catW+2-ansi.StringWidth(t.Category))
 	}
 	s += linkify(t.Title)
@@ -764,8 +796,8 @@ func (m *model) minibuffer() string {
 		return errStyle.Render("error: " + m.err.Error())
 	}
 	_, catHead := m.heading()
-	catHead = catHead && m.byCategory
-	hint := "? help • tab details/fold • a add • e edit • space state • d delete • g group • r done • q quit"
+	catHead = catHead && m.groupBy == byCategory
+	hint := "? help • tab details/fold • a add • e edit • space state • d delete • g/G group • r done • q quit"
 	switch {
 	case m.mode == naming:
 		return m.name.View()
