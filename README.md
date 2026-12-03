@@ -36,7 +36,7 @@ Run `todo` to open the interactive interface: lazygit/lazydocker-style panes wit
 - `tab` or `enter` on a todo opens or closes the **Details** pane below the list, which follows the selection and shows all of the todo's fields (title, category, priority, state and, for done todos, when they were closed) and its description. `tab` or `enter` on a heading folds or unfolds its todos.
 - Grouped by category, every category has a heading, also when it has no open todos; persistent ones are marked `persistent`. Select a category heading to toggle its persistence or delete it.
 - **Done · last 7 days** (`r`) replaces the list with recently completed todos, newest first, with their priority, category and completion time; `u` reopens one, or `space` reopens it with the state you pick. Adding a todo here (`a`) goes back to the open todos to show it. Reopening recreates its category (non-persistent) if it was cleaned up. Todos completed before completion times were recorded are not listed.
-- The list pane's border shows the view and the number of todos; the focused pane has a green border. Adding or editing a todo opens a form pane below the list, help replaces the list, and prompts (new category, delete, state) appear on the bottom line.
+- The list pane's border shows the view and the number of todos; the focused pane has a green border. Adding or editing a todo opens a form pane below the list, help replaces the list, and prompts (new category, delete, state, priority) appear on the bottom line.
 
 `http://` and `https://` URLs in titles and descriptions are clickable in the list and the Details pane (usually with cmd/ctrl+click). This uses OSC 8 terminal hyperlinks, which most modern terminals support; other terminals show plain text. In tmux, enable them with `set -as terminal-features ",*:hyperlinks"`.
 
@@ -47,12 +47,12 @@ Run `todo` to open the interactive interface: lazygit/lazydocker-style panes wit
 | `a` | add a todo, priority `low`, in category `default` |
 | `e` | edit the selected todo |
 | `space` | set the selected todo's state: then `t` TODO, `w` WAIT, `b` BLOCKED, `d` DONE (any other key cancels) |
+| `p` | set the selected todo's priority: then `1` high, `2` medium, `3` low (any other key cancels); on a category heading (grouped by category), toggle whether it is persistent |
 | `u` | reopen the selected done todo as TODO, so it is active again |
 | `r` | switch the list to todos done in the last 7 days (newest first) and back |
 | `d` | delete the selected todo, or the selected category heading (asks first) |
 | `g`, `G` | group todos by the next/previous of priority → category → status (not in the Done view) |
 | `n` | new category (persistent); shows the list grouped by category, where empty categories appear |
-| `p` | toggle whether the selected category heading is persistent (grouped by category) |
 | `?` | help |
 | `q`, `ctrl+c` | quit |
 
@@ -85,7 +85,7 @@ Counts, registers, yank/paste, undo and characterwise visual mode (`v`) are not 
 
 ## States
 
-Every todo has a state: `TODO`, `WAIT`, `BLOCKED` or `DONE`. New todos start as `TODO`, and todos completed before states existed are `DONE`. `DONE` is the same as completing a todo: it records the completion time, moves the todo to the Done view (`r`) and may clean up its category. Changing a `DONE` todo to another state reopens it, like `u`. Done todos cannot be edited until they are reopened.
+Every todo has a state: `TODO`, `WAIT`, `BLOCKED` or `DONE`. New todos start as `TODO`, and todos completed before states existed are `DONE`. `DONE` is the same as completing a todo: it records the completion time, moves the todo to the Done view (`r`) and may clean up its category. Changing a `DONE` todo to another state reopens it, like `u`. Done todos cannot be edited, or have their priority changed, until they are reopened.
 
 ## Categories
 

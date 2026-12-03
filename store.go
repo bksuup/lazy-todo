@@ -180,6 +180,17 @@ func (s *Store) Edit(t Todo) error {
 	})
 }
 
+// SetPriority sets the priority (1=high … 3=low) of the open todo id.
+func (s *Store) SetPriority(id int64, priority int) error {
+	if priority < 1 || priority >= len(priorities) {
+		return fmt.Errorf("invalid priority %d (want 1, 2 or 3)", priority)
+	}
+	return s.tx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE todos SET priority = ? WHERE id = ? AND done = 0`, priority, id)
+		return mustAffect(res, err, id)
+	})
+}
+
 // SetState moves a todo to state. Entering DONE marks it done and records when;
 // leaving DONE reopens it, recreating its category if it was cleaned up.
 func (s *Store) SetState(id int64, state string) error {
