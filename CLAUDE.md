@@ -19,7 +19,7 @@ Single `main` package, interactive-only (no subcommands):
 
 - `main.go` — parses the `--db` flag (stdlib `flag`); resolves the DB path (`--db`, `TODO_DB`, else `<UserConfigDir>/todo/todo.db`), opens the `Store`, runs the Bubble Tea program.
 - `store.go` — all persistence. `Store` wraps `*sql.DB`.
-- `tui.go` — one `model` with a `mode` enum (`browsing`, `editing`, `naming`, `confirming`, `choosing`, `helping`) dispatching in `Update`. The UI is a single org-mode style list: `reload` rebuilds `rows` (group headings with `t == nil`, then todos) from the store, applying `folded` groups; `cur` indexes `rows`. `render` stacks the list + modeline, an optional popup (form/help, sized by `split`) + modeline, and a minibuffer line; `fit` pads/cuts each block. No Bubbles list components.
+- `tui.go` — one `model` with a `mode` enum (`browsing`, `editing`, `naming`, `confirming`, `choosing`, `prioritizing`, `helping`) dispatching in `Update`. The UI is a single org-mode style list: `reload` rebuilds `rows` (group headings with `t == nil`, then todos) from the store, applying `folded` groups; `cur` indexes `rows`. `render` stacks the list + modeline, an optional popup (form/help, sized by `split`) + modeline, and a minibuffer line; `fit` pads/cuts each block. No Bubbles list components.
 - `vim.go` — vim normal/visual-line editing for the add/edit form. Pure rune-slice helpers (`motion`, `operate`, `deleteLines`) plus `model` methods that read/write the focused field via `text()`/`setText()`.
 
 ### Store invariants (easy to break)

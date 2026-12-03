@@ -19,11 +19,12 @@ import (
 type mode int
 
 const (
-	browsing   mode = iota
-	editing         // add/edit todo form
-	naming          // new category prompt
-	confirming      // y/n question
-	choosing        // state prompt
+	browsing     mode = iota
+	editing           // add/edit todo form
+	naming            // new category prompt
+	confirming        // y/n question
+	choosing          // state prompt
+	prioritizing      // priority prompt
 	helping
 )
 
@@ -60,6 +61,9 @@ const helpList = `List
   a          add todo (low, in default)
   space      set state: t TODO, w WAIT,
              b BLOCKED, d DONE (marks done)
+  p          set priority: 1 high, 2 medium,
+             3 low; on a category heading:
+             toggle persistent
   u          reopen a done todo
   d          delete todo, or category heading
              (needs no open todos)
@@ -68,8 +72,6 @@ const helpList = `List
   r          recently done (last 7 days)
   n          new category (persistent; shown
              grouped by category)
-  p          toggle persistent on a category
-             heading (grouped by category)
   ?          help
   q          quit`
 
@@ -331,6 +333,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.do(m.s.SetState(t.ID, state))
 			}
 			return m, nil
+		case prioritizing:
+			m.mode = browsing
+			if p, err := parsePriority(msg.String()); err == nil { // 1, 2 or 3
+				t, _ := m.selected()
+				m.do(m.s.SetPriority(t.ID, p))
+			}
+			return m, nil
 		case helping:
 			m.mode = browsing
 			return m, nil
@@ -407,7 +416,13 @@ func (m *model) updateBrowsing(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.ask(fmt.Sprintf("Delete category %q?", head), func() error { return m.s.RemoveCategory(head) })
 		}
 	case "p":
-		if i := slices.IndexFunc(m.cats, func(c Category) bool { return c.Name == head }); catHead && i >= 0 {
+		i := slices.IndexFunc(m.cats, func(c Category) bool { return c.Name == head })
+		switch {
+		case hasTodo:
+			if m.editable(t) {
+				m.mode = prioritizing
+			}
+		case catHead && i >= 0:
 			m.do(m.s.NewCategory(head, !m.cats[i].Persistent))
 		}
 	}
@@ -415,11 +430,19 @@ func (m *model) updateBrowsing(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) edit(t Todo) tea.Cmd {
-	if t.State == StateDone {
-		m.err = fmt.Errorf("todo #%d is done; press u to reopen it before editing", t.ID)
+	if !m.editable(t) {
 		return nil
 	}
 	return m.openForm(t)
+}
+
+// editable reports whether t is open, else says why it can't be changed.
+func (m *model) editable(t Todo) bool {
+	if t.State == StateDone {
+		m.err = fmt.Errorf("todo #%d is done; press u to reopen it before editing", t.ID)
+		return false
+	}
+	return true
 }
 
 // openForm opens the form to edit t, or to add a todo when t.ID is 0. Adding
@@ -797,7 +820,7 @@ func (m *model) minibuffer() string {
 	}
 	_, catHead := m.heading()
 	catHead = catHead && m.groupBy == byCategory
-	hint := "? help • tab details/fold • a add • e edit • space state • d delete • g/G group • r done • q quit"
+	hint := "? help • tab details/fold • a add • e edit • space state • p priority • d delete • g/G group • r done • q quit"
 	switch {
 	case m.mode == naming:
 		return m.name.View()
@@ -809,6 +832,14 @@ func (m *model) minibuffer() string {
 		fmt.Fprintf(&b, "Set state of %q:", t.Title)
 		for _, k := range []string{"t", "w", "b", "d"} {
 			fmt.Fprintf(&b, " [%s] %s", k, stateStyles[stateKeys[k]].Render(stateKeys[k]))
+		}
+		return b.String() + hintStyle.Render(" • any other key cancels")
+	case m.mode == prioritizing:
+		t, _ := m.selected()
+		var b strings.Builder
+		fmt.Fprintf(&b, "Set priority of %q:", t.Title)
+		for i, p := range priorities[1:] {
+			fmt.Fprintf(&b, " [%d] %s", i+1, prioStyles[i+1].Render(p))
 		}
 		return b.String() + hintStyle.Render(" • any other key cancels")
 	case m.mode == editing && m.adding():

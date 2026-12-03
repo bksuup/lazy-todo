@@ -415,7 +415,7 @@ func TestTUIListGrouping(t *testing.T) {
 	// Every pane fits the terminal, including after a resize.
 	for _, size := range [][2]int{{40, 12}, {80, 24}, {200, 60}} {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		for _, mode := range []mode{browsing, editing, choosing, helping} {
+		for _, mode := range []mode{browsing, editing, choosing, prioritizing, helping} {
 			m.mode = mode
 			rows := strings.Split(m.render(), "\n")
 			if len(rows) != size[1] {
@@ -628,6 +628,83 @@ func TestTUIRecentlyDone(t *testing.T) {
 	press(m, "n", "ideas", "enter")
 	if m.groupBy != byCategory || !strings.Contains(listText(m), "ideas 0") {
 		t.Errorf("new category not shown:\n%s", listText(m))
+	}
+}
+
+func TestSetPriority(t *testing.T) {
+	s, _ := openTest(t)
+	id, err := s.Add(Todo{Title: "a", Description: "d", Category: "work", Priority: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPriority(id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if todo, _ := s.Get(id); todo.Priority != 1 || todo.Title != "a" || todo.Description != "d" || todo.Category != "work" || todo.State != StateTodo {
+		t.Errorf("after SetPriority(1): %+v", todo)
+	}
+	for _, p := range []int{0, 4} {
+		if s.SetPriority(id, p) == nil {
+			t.Errorf("set invalid priority %d", p)
+		}
+	}
+	s.SetState(id, StateDone)
+	if s.SetPriority(id, 2) == nil || s.SetPriority(id+1, 2) == nil {
+		t.Error("set the priority of a done or missing todo")
+	}
+	if todo, _ := s.Get(id); todo.Priority != 1 {
+		t.Errorf("priority changed by a refused call: %+v", todo)
+	}
+}
+
+func TestTUIPriorityPrompt(t *testing.T) {
+	m, s := newTestModel(t)
+	a, _ := s.Add(Todo{Title: "a", Category: "work", Priority: 3})
+	m.reload(0)
+
+	press(m, "p")
+	if m.mode != browsing {
+		t.Fatal("p on a priority heading prompted for a priority")
+	}
+	press(m, "j", "p")
+	if view := ansi.Strip(m.render()); m.mode != prioritizing || !strings.Contains(view, `Set priority of "a": [1] high [2] medium [3] low`) {
+		t.Fatalf("p did not prompt for a priority:\n%s", view)
+	}
+	for _, keys := range [][]string{{"x"}, {"p", "esc"}, {"p", "4"}} {
+		press(m, keys...)
+		if todo, _ := s.Get(a); m.mode != browsing || todo.Priority != 3 {
+			t.Errorf("%q did not cancel: mode %d, %+v", keys, m.mode, todo)
+		}
+	}
+	for _, c := range []struct {
+		key  string
+		want int
+	}{{"1", 1}, {"2", 2}, {"3", 3}, {"1", 1}} {
+		press(m, "p", c.key)
+		if todo, _ := s.Get(a); todo.Priority != c.want {
+			t.Errorf("p %s: priority %d, want %d", c.key, todo.Priority, c.want)
+		}
+	}
+	if got, want := listText(m), "▾ high 1\nTODO work a"; got != want {
+		t.Errorf("list after p 1:\n%s\nwant:\n%s", got, want)
+	}
+	if todo, ok := m.selected(); !ok || todo.ID != a {
+		t.Errorf("selection did not follow the todo to its new priority: %+v", todo)
+	}
+
+	// Grouped by category, p on a todo sets its priority; on the heading it toggles persistence.
+	press(m, "g", "j", "p", "2")
+	if todo, _ := s.Get(a); todo.Priority != 2 || cats(t, s)["work"] {
+		t.Errorf("p on a todo grouped by category: %+v, work persistent %v", todo, cats(t, s)["work"])
+	}
+	press(m, "k", "p")
+	if m.mode != browsing || !cats(t, s)["work"] {
+		t.Errorf("p on a category heading: mode %d, work persistent %v", m.mode, cats(t, s)["work"])
+	}
+
+	press(m, "j", " d", "r", "p")
+	if m.mode != browsing || m.err == nil || !strings.Contains(m.err.Error(), "reopen") {
+		t.Errorf("p on a done todo: mode %d, err %v; want an error, no prompt", m.mode, m.err)
 	}
 }
 
